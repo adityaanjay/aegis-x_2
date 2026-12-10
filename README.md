@@ -18,7 +18,32 @@ and automated reporting (HTML / JSON / Markdown / CSV) with SQLite scan history.
 
 ---
 
-## Quick start
+## Quick start — one command
+
+```bash
+python main.py                      # interactive wizard: pick a method, then scan
+```
+
+The wizard asks for the target, then offers three methods:
+
+| # | Method | What runs |
+|---|--------|-----------|
+| 1 | **Passive** | Crawl + fingerprint + JS intel + passive detectors. Zero active probing. |
+| 2 | **Active** | + non-destructive active checks (marker reflection, quote probes, config probes). Authorization confirmed first. |
+| 3 | **Aggressive** | Active + ~50-path probe expansion + **automatic harmless PoC proof on every recipe-able finding** + **exploit-chain impact analysis** + optional HTML report. |
+
+Non-interactive form (scriptable, skips all prompts):
+
+```bash
+python main.py run --target http://localhost:8000 --mode aggressive --yes --report
+```
+
+Aggressive mode never becomes destructive: PoC payloads are drawn from the
+harmlessness-contract payload lab, exploit chains are described offline (no
+requests), and status `CONFIRMED` is only granted for safe, unambiguous
+observations.
+
+## Quick start (individual commands)
 
 ```bash
 pip install -e .            # or: pip install httpx pydantic rich beautifulsoup4
@@ -117,6 +142,17 @@ non-destructive PoC packages per finding:
   `aegis/poc/payloads.py`): no destructive SQL, no command execution, no script
   execution, no data exfiltration — payloads are rejected at generation time.
 - Packages/runs export to `reports/poc-*/poc.json` and `poc.md`.
+
+### Exploit chains (`aegis/poc/chains.py`)
+
+In aggressive mode (or via the PoC run), confirmed findings are linked offline
+into demonstrated attack paths — e.g. reflected XSS + weak CSP (+ localStorage
+secrets) = end-to-end script execution; open redirect + OAuth endpoints =
+code interception; host-header reflection + reset flow = reset poisoning;
+`.git` exposure + source maps = full source reconstruction. Each chain lists
+prerequisites, impact, step-by-step attacker logic, and **safe verification
+steps** (inert markers, your own session only). Chains never send requests and
+never include destructive or exfiltrating actions.
 
 Round-2 detectors (85 total, category `advanced`): boolean SQLi differential,
 JWT alg=none/empty-signature structure weaknesses, host-header injection,

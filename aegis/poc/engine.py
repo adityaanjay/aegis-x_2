@@ -14,6 +14,7 @@ from ..validation.engine import ValidationEngine
 from .models import PoCProbe, PoCProbeResult, PoCPackage, PoCRun
 from .payloads import (
     PayloadLab,
+    RECIPE_CORS,
     RECIPE_CRLF,
     RECIPE_GRAPHQL,
     RECIPE_HOST_HEADER,
@@ -115,6 +116,8 @@ class PoCEngine:
             headers = dict(probe.request.headers)
             if package.recipe == RECIPE_HOST_HEADER:
                 headers["Host"] = "example.org"
+            elif package.recipe == RECIPE_CORS:
+                headers["Origin"] = "https://example.org"
             allow_redirects = package.recipe != RECIPE_OPEN_REDIRECT
             response = await self.http.request(
                 probe.request.method, probe.request.url, headers=headers or None,
@@ -184,6 +187,15 @@ class PoCEngine:
             if response.status == 200 and "__schema" in body:
                 return "introspection accepted: __schema present in 200 response"
             return ""
+        if recipe == RECIPE_CORS:
+            acao = response.header("access-control-allow-origin") or ""
+            if acao == "https://example.org" or acao == "*":
+                acac = response.header("access-control-allow-credentials") or ""
+                note = f"Access-Control-Allow-Origin reflects attacker origin: {acao}"
+                if acac.lower() == "true":
+                    note += " (with Allow-Credentials: true)"
+                return note
+            return ""
         if recipe == RECIPE_HOST_HEADER:
             location = response.header("location") or ""
             if "example.org" in location and response.status in (301, 302, 303, 307, 308):
@@ -242,6 +254,14 @@ class PoCEngine:
             if probe and probe.observed:
                 return FindingStatus.CONFIRMED, 0.95, True, [probe.observed]
             return FindingStatus.NEEDS_MANUAL_VERIFICATION, 0.3, False, ["Introspection not enabled."]
+
+        if recipe == RECIPE_CORS:
+            probe = results[0] if results else None
+            if probe and "Allow-Credentials" in (probe.observed or ""):
+                return FindingStatus.CONFIRMED, 0.9, True, [probe.observed]
+            if probe and probe.observed:
+                return FindingStatus.NEEDS_MANUAL_VERIFICATION, 0.7, False, [probe.observed]
+            return FindingStatus.NEEDS_MANUAL_VERIFICATION, 0.3, False, ["Origin not reflected."]
 
         if recipe == RECIPE_HOST_HEADER:
             probe = results[0] if results else None

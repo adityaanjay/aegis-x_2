@@ -206,6 +206,130 @@ def _print_scan_results(console: Console, db: DatabaseStore, summary) -> None:
     console.print(Panel(hints, title="[bold]Next steps", box=box.ROUNDED, border_style="cyan"))
 
 
+MODE_LABELS = {
+    "passive": "PASSIVE — reconnaissance & detection only, zero active probing",
+    "active": "ACTIVE — non-destructive active checks (test mode), no auto-exploit",
+    "aggressive": "AGGRESSIVE — active checks + auto-PoC proof on all findings + exploit chains (still non-destructive)",
+}
+MODES = {
+    "1": ("passive", MODE_LABELS["passive"]),
+    "2": ("active", MODE_LABELS["active"]),
+    "3": ("aggressive", MODE_LABELS["aggressive"]),
+    "passive": ("passive", MODE_LABELS["passive"]),
+    "active": ("active", MODE_LABELS["active"]),
+    "aggressive": ("aggressive", MODE_LABELS["aggressive"]),
+}
+
+
+def _print_mode_menu() -> None:
+    table = Table(box=box.ROUNDED, title="[bold cyan]Select scan method", title_justify="left")
+    table.add_column("#", justify="right", style="bold cyan", width=3)
+    table.add_column("Method", style="bold", no_wrap=True)
+    table.add_column("What it does", overflow="fold")
+    table.add_row("1", "Passive", "Crawl, fingerprint, JS intel, passive detectors. Zero active probing. Safe for any target you can view.")
+    table.add_row("2", "Active", "Passive + gated non-destructive active checks (marker reflection, quote probes, config probes). You confirm authorization.")
+    table.add_row("3", "Aggressive", "Active + wordlist probe expansion + automatic harmless PoC proof on every recipe-able finding + exploit-chain impact analysis.")
+    console.print(table)
+
+
+def _ask(prompt: str, default: str) -> str:
+    from rich.prompt import Prompt
+
+    return Prompt.ask(f"[bold cyan]{prompt}[/]", default=default)
+
+
+def _ask_int(prompt: str, default: int, lo: int, hi: int) -> int:
+    from rich.prompt import IntPrompt
+
+    value = IntPrompt.ask(f"[bold cyan]{prompt}[/]", default=default)
+    return max(lo, min(value, hi))
+
+
+def _ask_confirm(prompt: str, default: bool = False) -> bool:
+    from rich.prompt import Confirm
+
+    return Confirm.ask(f"[bold yellow]{prompt}[/]", default=default)
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    target = args.target or _ask("Target URL (must be yours/authorized)", "")
+    if not target:
+        console.print("[red]No target given.[/]")
+        return 2
+    if not target.startswith(("http://", "https://")):
+        target = "https://" + target
+
+    mode_key = args.mode
+    if not mode_key:
+        _print_mode_menu()
+        from rich.prompt import Prompt
+
+        mode_key = Prompt.ask("[bold cyan]Method", choices=list(MODES.keys()), default="1")
+    if mode_key not in MODES:
+        console.print(f"[red]Unknown mode '{mode_key}'.[/]")
+        return 2
+    mode, mode_label = MODES[mode_key]
+    _print_banner(console, target, test_mode=(mode != "passive"))
+
+    if args.yes:
+        depth = args.depth if args.depth is not None else 3
+        max_pages = args.max_pages if args.max_pages is not None else (200 if mode == "aggressive" else 100)
+        rate = args.rate_limit if args.rate_limit is not None else (8 if mode == "aggressive" else 5)
+    else:
+        depth = args.depth if args.depth is not None else _ask_int("Crawl depth", 3, 1, 12)
+        max_pages = args.max_pages if args.max_pages is not None else _ask_int("Max pages", 100 if mode != "aggressive" else 200, 5, 5000)
+        rate = args.rate_limit if args.rate_limit is not None else _ask_int("Requests/second", 5 if mode != "aggressive" else 8, 1, 100)
+
+    if mode != "passive" and not args.yes:
+        console.print(Panel(
+            "[bold yellow]Active/aggressive modes send non-destructive test requests to the target.[/]\n"
+            "You confirm you own this target or have written permission to test it.\n"
+            "AEGIS-X never extracts data, takes over accounts, or performs destructive actions.",
+            title="Authorization required", box=box.ROUNDED, border_style="yellow",
+        ))
+        if not _ask_confirm("I confirm authorization to test this target"):
+            console.print("[yellow]Switching to PASSIVE mode (no active requests).[/]")
+            mode = "passive"
+
+    console.print(f"[bold]Mode:[/] {mode_label}")
+
+    overrides = {
+        "depth": depth,
+        "max_pages": max_pages,
+        "rate_limit_rps": float(rate),
+        "test_mode": mode != "passive",
+        "aggressive": mode == "aggressive",
+    }
+    db = DatabaseStore(args.db)
+    try:
+        cfg = load_config(target, args.config, overrides)
+        engine = AegisEngine(cfg, console=console, db=db)
+        summary = asyncio.run(engine.run())
+        _print_scan_results(console, db, summary)
+    finally:
+        db.close()
+
+    wants_report = args.report or (not args.yes and _ask_confirm("Generate full HTML report now?", default=True))
+    if wants_report:
+        out = cmd_report_quiet(args, summary.scan_id)
+        if out:
+            console.print(f"[bold green]Report:[/] {out}")
+    return 0
+
+
+def cmd_report_quiet(args: argparse.Namespace, scan_id: str) -> str | None:
+    db = DatabaseStore(args.db)
+    try:
+        data = ReportBuilder(db).from_db(scan_id)
+        out_dir = Path("reports")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = write_report(data, "html", out_dir=out_dir, db=db)
+        db.save_report(scan_id, "html", str(path))
+        return str(path)
+    finally:
+        db.close()
+
+
 def cmd_scan(args: argparse.Namespace) -> int:
     target = args.target
     _authorize_or_die(target, args.config)
@@ -576,6 +700,17 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--config", default=None, help="path to JSON config file")
         p.add_argument("--db", default=DB_PATH, help="SQLite database path")
 
+    p = sub.add_parser("run", help="guided single-command run with interactive method menu")
+    p.add_argument("--target", default=None, help="target URL (skips the prompt)")
+    p.add_argument("--mode", default=None, choices=["1", "2", "3", "passive", "active", "aggressive"], help="scan method (skips the menu)")
+    p.add_argument("--depth", type=int, default=None)
+    p.add_argument("--max-pages", type=int, default=None)
+    p.add_argument("--rate-limit", type=int, default=None)
+    p.add_argument("--report", action="store_true", help="always write the HTML report at the end")
+    p.add_argument("--yes", action="store_true", help="non-interactive: accept defaults, skip authorization prompt")
+    p.add_argument("--config", default=None)
+    p.add_argument("--db", default=DB_PATH)
+
     p = sub.add_parser("scan", help="full scan: crawl, fingerprint, discover, detect")
     add_common(p)
     p.add_argument("--depth", type=int, default=None)
@@ -644,6 +779,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 HANDLERS = {
+    "run": cmd_run,
     "scan": cmd_scan,
     "crawl": cmd_crawl,
     "endpoints": cmd_endpoints,
@@ -659,6 +795,8 @@ HANDLERS = {
 
 
 def main(argv: list[str] | None = None) -> int:
+    if argv is None and len(sys.argv) == 1:
+        argv = ["run"]
     parser = build_parser()
     args = parser.parse_args(argv)
     handler = HANDLERS[args.command]

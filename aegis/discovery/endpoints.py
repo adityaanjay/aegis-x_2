@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlparse
 
 from ..core.models import CrawlPage, Endpoint, JSIntel, ScanConfig
 from ..crawler.parsers import classify_url, normalize_url
-from .wordlists import ACTIVE_PROBE_PATHS
+from .wordlists import ACTIVE_PROBE_PATHS, AGGRESSIVE_PROBE_PATHS
 
 API_DOCS_HINTS = ("/swagger", "/openapi", "/api-docs", "/docs", "/graphiql", "/playground")
 
@@ -94,7 +94,10 @@ class EndpointDiscoveryEngine:
         if not self.config.test_mode:
             return []
         found: list[Endpoint] = []
-        for path in ACTIVE_PROBE_PATHS:
+        paths = list(ACTIVE_PROBE_PATHS)
+        if getattr(self.config, "aggressive", False):
+            paths += AGGRESSIVE_PROBE_PATHS
+        for path in paths:
             url = urljoin(base_url.rstrip("/") + "/", path.lstrip("/"))
             response = await http.get(url)
             if response.status in (200, 401, 403) and response.status != 0:

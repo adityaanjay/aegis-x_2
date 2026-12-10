@@ -75,6 +75,7 @@ class ScanConfig(BaseModel):
     follow_redirects: bool = True
     user_agent: str = "AEGIS-X/1.0 (+authorized-security-scan)"
     test_mode: bool = False  # active probing gate; must be explicitly enabled
+    aggressive: bool = False  # deep mode: full probe wordlist + auto-PoC + exploit chains (still non-destructive)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
     exclude_patterns: list[str] = Field(default_factory=lambda: [r"\.(png|jpe?g|gif|css|woff2?|ttf|eot|mp4|webm|ico)(\?|$)"])
     plugins_dir: Optional[str] = None

@@ -174,6 +174,53 @@ class AegisEngine:
                 summary.finished_at = datetime.now(timezone.utc).isoformat()
                 self.db.finish_scan(summary.scan_id, summary)
             self.console.print(f"  [bold green]scan {summary.scan_id} complete[/] — {len(findings)} findings, {len(evidence)} evidence items")
+
+            # 9. Aggressive pass: prove every recipe-able finding with harmless
+            #    auto-PoC probes and link confirmed results into exploit chains.
+            if cfg.aggressive:
+                from ..poc.chains import ExploitChainBuilder
+                from ..poc.engine import PoCEngine
+                from ..poc.payloads import PayloadLab
+
+                lab = PayloadLab()
+                targets = [
+                    f for f in findings
+                    if lab.recipe_for(f)
+                ]
+                targets.sort(key=lambda f: (-f.confidence, f.severity.value))
+                targets = targets[:15]
+                if targets:
+                    self.console.print(f"  [bold cyan]aggressive PoC pass[/] — proving {len(targets)} findings (non-destructive)")
+                    poc_engine = PoCEngine(http=http)
+                    confirmed_count = 0
+                    for finding in targets:
+                        try:
+                            run = await poc_engine.execute(finding)
+                        except Exception as exc:
+                            self.console.print(f"    [yellow]poc {finding.detector_id} error:[/] {exc}")
+                            continue
+                        finding.status = run.verdict
+                        if run.confidence > finding.confidence:
+                            finding.confidence = round(min(run.confidence, 0.99), 2)
+                        marker = "[bold green]CONFIRMED[/]" if run.proof else f"[yellow]{run.verdict.value}[/]"
+                        self.console.print(f"    poc {finding.detector_id} → {marker}")
+                        if run.proof:
+                            confirmed_count += 1
+                    chains = ExploitChainBuilder().build(findings)
+                    if chains:
+                        self.console.print(f"  [bold cyan]exploit chains[/] {len(chains)} attack paths demonstrated:")
+                        for chain in chains[:4]:
+                            self.console.print(f"    [bold]{chain.name}[/] [dim]({chain.severity_estimate}, {len(chain.finding_ids)} findings)[/]")
+                    self.console.print(f"  [green]aggressive pass done[/] — {confirmed_count} confirmed by safe proof")
+                    if self.db:
+                        self.db.save_findings(summary.scan_id, findings)
+                        summary.severity_distribution = {}
+                        for f in findings:
+                            summary.severity_distribution[f.severity.value] = summary.severity_distribution.get(f.severity.value, 0) + 1
+                        summary.findings_count = len(findings)
+                        summary.finished_at = datetime.now(timezone.utc).isoformat()
+                        self.db.finish_scan(summary.scan_id, summary)
+
             return summary
         finally:
             await http.aclose()

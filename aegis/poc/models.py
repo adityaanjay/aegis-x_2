@@ -1,6 +1,7 @@
 """Pydantic models for PoC packages and runs."""
 from __future__ import annotations
 
+import uuid
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field
@@ -52,3 +53,24 @@ class PoCRun(BaseModel):
     results: list[PoCProbeResult] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExploitChainStep(BaseModel):
+    """One attacker step in an exploit path. Described, never executed."""
+    title: str
+    detail: str = ""
+    safe_action: str = ""
+
+
+class ExploitChain(BaseModel):
+    """A demonstrated attack path linking multiple findings. Pure analysis:
+    describes how findings combine into real impact, with safe verification
+    steps. Nothing in a chain performs destructive or exfiltrating actions."""
+    id: str = Field(default_factory=lambda: f"CHN-{uuid.uuid4().hex[:12]}")
+    name: str
+    finding_ids: list[str] = Field(default_factory=list)
+    prerequisites: list[str] = Field(default_factory=list)
+    impact: str = ""
+    steps: list[ExploitChainStep] = Field(default_factory=list)
+    manual_verification: list[str] = Field(default_factory=list)
+    severity_estimate: str = "HIGH"

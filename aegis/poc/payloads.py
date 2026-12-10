@@ -112,6 +112,7 @@ RECIPE_TRAVERSAL = "path-traversal-differential"
 RECIPE_SSRF = "ssrf-loopback-differential"
 RECIPE_GRAPHQL = "graphql-introspection"
 RECIPE_HOST_HEADER = "host-header-injection"
+RECIPE_CORS = "cors-origin-reflection"
 
 RECIPES_BY_DETECTOR = {
     "xss-reflected-marker": RECIPE_XSS,
@@ -128,6 +129,7 @@ RECIPES_BY_DETECTOR = {
     "ssrf-outbound-fetch": RECIPE_SSRF,
     "api-graphql-introspection": RECIPE_GRAPHQL,
     "http-host-header-injection": RECIPE_HOST_HEADER,
+    "http-cors-misconfiguration": RECIPE_CORS,
 }
 
 RECIPES_BY_CATEGORY = {
@@ -164,6 +166,7 @@ class PayloadLab:
             RECIPE_SSRF: self._ssrf_probes,
             RECIPE_GRAPHQL: self._graphql_probes,
             RECIPE_HOST_HEADER: self._host_header_probes,
+        RECIPE_CORS: self._cors_probes,
         }
         return builders[recipe](finding, tag)
 
@@ -237,4 +240,10 @@ class PayloadLab:
         return [
             ("alternate-host", assert_harmless("example.org"),
              "Response Location/body reflects the alternate Host value (cache/redirect poisoning prerequisite)", True),
+        ]
+
+    def _cors_probes(self, finding: Finding, tag: str):
+        return [
+            ("origin-reflection", assert_harmless("https://example.org"),
+             "Access-Control-Allow-Origin echoes the attacker origin (credentials combo checked separately)", True),
         ]

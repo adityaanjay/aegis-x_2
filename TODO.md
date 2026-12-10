@@ -1,6 +1,6 @@
 # AEGIS-X ULTIMATE — TODO
 
-## Status: v1.1.0 — PoC engine + round-2 detectors, 100/100 tests green
+## Status: v1.2.0 — one-command wizard + aggressive mode, 109/109 tests green
 
 ### Completed
 - [x] PHASE 1 — Plan (`docs/PLAN.md`), skeleton, environment verified
@@ -38,6 +38,16 @@
       cache deception) — 85 detectors total
 - [x] v1.1.0 — Rich CLI redesign: live findings after scan, banner, severity
       bars, correlation chains, `poc` command
+- [x] v1.2.0 — One-command wizard: `python main.py` / `run` with interactive
+      method menu (passive/active/aggressive), scriptable via flags + `--yes`
+- [x] v1.2.0 — Aggressive mode: expanded probe wordlist (~50 read-only paths),
+      auto-PoC proof pass over recipe-able findings with status persistence,
+      CORS origin-reflection recipe (10 recipes total)
+- [x] v1.2.0 — ExploitChainBuilder: offline attack-path analysis linking
+      confirmed findings (XSS+CSP, SQLi+verbose errors, redirect+OAuth,
+      CORS+cookies, cache deception, GraphQL harvest, host-header+reset,
+      .git+source maps) with safe verification steps
+- [x] v1.2.0 — end-to-end aggressive smoke test on loopback demo app
 
 ### Next steps / ideas
 - [ ] Playwright integration for JS-rendered crawling (optional extra wired,
