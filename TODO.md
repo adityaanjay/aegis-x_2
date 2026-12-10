@@ -1,0 +1,46 @@
+# AEGIS-X ULTIMATE — TODO
+
+## Status: v1.0.0 — all 12 phases implemented, 79/79 tests green
+
+### Completed
+- [x] PHASE 1 — Plan (`docs/PLAN.md`), skeleton, environment verified
+- [x] PHASE 2 — Core: Pydantic models, config, scope enforcement, HTTP client
+      (rate limiting/retries/concurrency/logging), detector registry (auto-load
+      + plugins), orchestrator engine
+- [x] PHASE 3 — Multi-page crawler: queue-based, depth/max-pages, concurrency,
+      throttling, retries, normalization, dedup, scope enforcement, robots.txt +
+      sitemap seeding, redirect chains, text/mermaid graph rendering
+- [x] PHASE 4 — Endpoint discovery (crawl, forms, JS, API/GraphQL/auth/admin
+      classification, authorized active probes) + parameter profiling (query,
+      form, hidden, JSON, path, header, cookie, JS) + parameter correlation
+- [x] PHASE 5 — JavaScript intelligence: URL/API extraction, source maps,
+      dangerous DOM sinks, secret candidates (masked + confidence, never used),
+      config exposure, auth logic, web storage, postMessage, outdated libraries
+- [x] PHASE 6 — Technology fingerprinting: header/cookie/body/meta indicators,
+      multi-indicator confidence, WAF detection
+- [x] PHASE 7 — 76 real detectors across 12 categories (A–K), contract
+      validation (id/name/description/input requirements/FP possibilities)
+- [x] PHASE 8 — Validation engine: baseline/probe differential, similarity,
+      DB-error & stack-trace deltas, reflection contexts, status ladder
+- [x] PHASE 9 — Test-case generator: 15-field packages, per-category playbooks,
+      JSON + Markdown export, non-destructive by construction
+- [x] PHASE 10 — Evidence collector (capped, deduped) + finding correlation
+      chains with review priority
+- [x] PHASE 11 — Reporting (HTML/JSON/Markdown/CSV) + SQLite store (scans,
+      pages, endpoints, parameters, fingerprints, findings, evidence, test
+      cases, reports) + history comparison + Rich CLI (10 commands)
+- [x] PHASE 12 — 79 automated tests (offline mock app), pyflakes clean
+
+### Next steps / ideas
+- [ ] Playwright integration for JS-rendered crawling (optional extra wired,
+      dynamic DOM inspection not yet implemented)
+- [ ] More detector coverage per category (registry supports hundreds; each
+      must ship with unit tests + documentation per policy)
+- [ ] Second-order finding storage checks (requires owned test accounts)
+- [ ] Async plugin API with per-plugin timeouts and resource limits
+- [ ] SARIF export for CI integration
+- [ ] Diffable HTML report with historical trend charts
+- [ ] Authentication-aware crawling (owned credentials, session reuse)
+- [ ] Rate-limit auto-tuning from 429/Retry-After responses
+- [ ] Packaging: publish to PyPI, `aegis` entrypoint smoke test in CI
+- [ ] CI workflow: pytest + pyflakes on push

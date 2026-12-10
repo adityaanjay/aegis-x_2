@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aegis-x"
+version = "1.0.0"
+description = "AEGIS-X ULTIMATE — Advanced Autonomous Web Reconnaissance & Vulnerability Assessment Framework"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "AEGIS-X" }]
+dependencies = [
+    "httpx>=0.24",
+    "pydantic>=2.0",
+    "rich>=13.0",
+    "beautifulsoup4>=4.12",
+]
+
+[project.optional-dependencies]
+dynamic = ["playwright>=1.40"]
+dev = ["pytest>=7.4", "pytest-asyncio>=0.21"]
+
+[project.scripts]
+aegis = "aegis.cli.app:main"
+
+[tool.setuptools.packages.find]
+include = ["aegis*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

@@ -1,0 +1,135 @@
+# AEGIS-X ULTIMATE
+
+**Advanced Autonomous Web Reconnaissance & Vulnerability Assessment Framework**
+
+AEGIS-X is a modular, plugin-based Python framework for deep, non-destructive
+web application security assessment: multi-page crawling, endpoint/parameter
+discovery, JavaScript intelligence, technology fingerprinting, a registry of
+76+ real vulnerability detectors across 12 categories, safe differential
+validation, SQLMap-inspired manual test-case generation, evidence correlation
+and automated reporting (HTML / JSON / Markdown / CSV) with SQLite scan history.
+
+> **Authorization first.** Every HTTP request passes a scope allowlist gate.
+> Active probing only runs with `--i-am-authorized` (test mode) and stays
+> non-destructive: no data extraction, no account takeover, no destructive
+> operations, no payloads for dumping/execution/exfiltration. Findings are
+> indicators with confidence scores — `CONFIRMED` is only assigned when safe,
+> sufficient proof exists.
+
+---
+
+## Quick start
+
+```bash
+pip install -e .            # or: pip install httpx pydantic rich beautifulsoup4
+
+# Passive reconnaissance & detection (no active probing):
+python main.py scan --target http://localhost:8000
+
+# Deeper crawl:
+python main.py scan --target http://localhost:8000 --depth 8
+
+# Enable non-destructive active checks (you confirm authorization):
+python main.py scan --target http://localhost:8000 --i-am-authorized
+
+python main.py crawl       --target http://localhost:8000
+python main.py endpoints   --target http://localhost:8000
+python main.py fingerprint --target http://localhost:8000
+python main.py parameters  --target http://localhost:8000
+python main.py findings    --latest
+python main.py testcase    --finding FND-xxxxxxxxxxxx
+python main.py report      --latest --format html
+python main.py history     --compare
+python main.py modules list
+python main.py modules info sqli-error-based
+```
+
+## Architecture
+
+```
+aegis/
+├── core/          models (Pydantic), config, scope enforcement, HTTP client
+│                  (rate limiting, retries, concurrency), detector registry, engine
+├── crawler/       queue-based recursive crawler, robots/sitemap/form parsers, graph
+├── discovery/     endpoint discovery (crawl, JS, API, GraphQL, authorized probes)
+├── parameters/    parameter profiling + correlation engine
+├── javascript/    JS intelligence: URLs, sinks, secret candidates (masked),
+│                  config, auth logic, storage, postMessage, outdated libraries
+├── fingerprint/   multi-indicator technology detection with confidence
+├── detectors/     76+ detectors, auto-loaded per category (see below)
+├── validation/    baseline/probe differential engine, reflection contexts, ladder
+├── testcase/      manual testing packages (JSON + Markdown export)
+├── evidence/      capped, hash-deduplicated evidence collection
+├── correlation/   cross-finding correlation chains with review priority
+├── reporting/     HTML / JSON / Markdown / CSV renderers
+├── database/      SQLite persistence + historical comparison
+└── cli/           Rich terminal UI (argparse)
+```
+
+### Detector categories
+
+| Category | Package | Examples |
+|---|---|---|
+| SQL Injection | `detectors/injection/sqli.py` | error disclosure, harmless error-based probe, syntax leak, second-order risk |
+| XSS | `detectors/xss/xss.py` | reflected marker + output-context analysis, DOM sinks, unsafe rendering, postMessage, stored-risk |
+| Server-side | `detectors/injection/server_side.py` | SSRF, LFI/RFI, traversal, SSTI (arithmetic marker), command-injection indicators, LDAP/XPath, XXE, deserialization, CRLF, smuggling config |
+| Authentication | `detectors/authentication/auth.py` | session cookie flags, rate-limit indicators, transport, OAuth/OIDC config, enumeration (manual), remember-me, logout invalidation, fixation |
+| Authorization | `detectors/authorization/authz.py` | IDOR/BOLA indicators, BFLA, admin exposure, excessive data exposure, public resources |
+| HTTP security | `detectors/infrastructure/http_security.py` | security headers, weak CSP, CORS echo probe, clickjacking, open redirect, directory listing, info disclosure, verbose errors, debug endpoints, methods, cache-control, insecure transport, host header |
+| File security | `detectors/infrastructure/file_security.py` | exposed .env/config, backups, source maps, logs, dev files, upload config, metadata, storage |
+| API security | `detectors/api/api.py` | GraphQL introspection, docs exposure, missing auth, versioning, mass assignment, error disclosure |
+| Frontend | `detectors/frontend/frontend.py` | secret candidates (masked, never used), config exposure, sensitive web storage, client-side auth |
+| Dependencies | `detectors/dependencies/dependencies.py` | outdated/vulnerable frontend libraries, package metadata, SRI |
+| Business logic | `detectors/business_logic/business.py` | trust-boundary hidden fields, client-side-only validation, workflow, transaction indicators |
+| Additional | `detectors/additional/additional.py` | WebSocket, email exposure, cookie scope, security.txt, cache-poisoning indicator, privacy |
+
+List everything: `python main.py modules list`.
+
+### Finding statuses
+
+`INFO` → `POTENTIAL` → `NEEDS_MANUAL_VERIFICATION` → `CONFIRMED`.
+
+Indications never become CONFIRMED automatically. Active detectors use
+differential validation (baseline vs probe: status, headers, similarity,
+DB-error and stack-trace deltas, reflection context) to suppress false
+positives; every finding carries evidence, confidence, false-positive
+possibilities and remediation.
+
+## Safety model
+
+- **Scope enforcement** (`aegis/core/scope.py`): host allowlist, scheme and port
+  checks, denied-path patterns, request budget. Not bypassable — every request
+  from every engine goes through it.
+- **Conservative defaults** (`config/default.json`): 5 rps, 5 concurrent, 100
+  pages, depth 3, denied paths for logout/delete actions.
+- **Test mode gate**: active detectors declare `requires_test_mode`; the
+  registry skips them unless `--i-am-authorized` was given.
+- **Secrets**: JS secret candidates are masked previews with confidence scores,
+  never reported verbatim, never used.
+- **Evidence**: capped excerpts, redacted config/log bodies.
+
+## Plugins
+
+Drop a `.py` file into `plugins/` exposing `DETECTORS = [MyDetector]`
+(subclass `aegis.core.registry.BaseDetector` with a real `detect()`), and it is
+loaded automatically. See `plugins/example_plugin.py`.
+
+## Tests
+
+```bash
+python -m pytest tests/ -q     # 79 tests, offline via httpx.MockTransport
+```
+
+The suite ships an in-memory vulnerable demo app (mock transport), so all
+detection, validation, persistence, reporting and CLI behavior is tested
+deterministically without touching any network.
+
+## Optional: dynamic DOM inspection
+
+Playwright is an optional extra (`pip install .[dynamic]`). Without it, AEGIS-X
+falls back to HTTP-fetch-based analysis; with it, JS-rendered discovery can be
+enabled in the crawler.
+
+## License
+
+MIT — use only against systems you own or are explicitly authorized to test.

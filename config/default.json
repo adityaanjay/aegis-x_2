@@ -1,0 +1,22 @@
+{
+  "depth": 3,
+  "max_pages": 100,
+  "concurrency": 5,
+  "rate_limit_rps": 5.0,
+  "timeout_seconds": 15.0,
+  "retries": 2,
+  "follow_redirects": true,
+  "user_agent": "AEGIS-X/1.0 (+authorized-security-scan)",
+  "test_mode": false,
+  "exclude_patterns": [
+    "\\.(png|jpe?g|gif|css|woff2?|ttf|eot|mp4|webm|ico)(\\?|$)"
+  ],
+  "max_evidence_bytes": 20000,
+  "scope": {
+    "allowed_hosts": [],
+    "allowed_schemes": ["http", "https"],
+    "allow_subdomains": false,
+    "denied_paths": ["/logout", "/delete*", "/admin/delete*", "*/wp-admin/*update*"],
+    "max_requests": 20000
+  }
+}
