@@ -323,6 +323,21 @@ class DatabaseStore:
         row = self._conn.execute("SELECT * FROM findings WHERE id=?", (finding_id,)).fetchone()
         return dict(row) if row else None
 
+    def update_finding_status(self, finding_id: str, status, confidence: Optional[float] = None) -> bool:
+        """Persist a PoC/validation verdict back onto the finding row."""
+        from ..core.models import FindingStatus as FS
+
+        value = status.value if isinstance(status, FS) else str(status)
+        if confidence is not None:
+            cur = self._conn.execute(
+                "UPDATE findings SET status=?, confidence=? WHERE id=?",
+                (value, round(min(max(confidence, 0.0), 0.99), 2), finding_id),
+            )
+        else:
+            cur = self._conn.execute("UPDATE findings SET status=? WHERE id=?", (value, finding_id))
+        self._conn.commit()
+        return cur.rowcount > 0
+
     def scan_row(self, scan_id: str) -> Optional[dict[str, Any]]:
         row = self._conn.execute("SELECT * FROM scans WHERE scan_id=?", (scan_id,)).fetchone()
         return dict(row) if row else None

@@ -1,6 +1,6 @@
 # AEGIS-X ULTIMATE — TODO
 
-## Status: v1.0.0 — all 12 phases implemented, 79/79 tests green
+## Status: v1.1.0 — PoC engine + round-2 detectors, 100/100 tests green
 
 ### Completed
 - [x] PHASE 1 — Plan (`docs/PLAN.md`), skeleton, environment verified
@@ -30,12 +30,23 @@
       pages, endpoints, parameters, fingerprints, findings, evidence, test
       cases, reports) + history comparison + Rich CLI (10 commands)
 - [x] PHASE 12 — 79 automated tests (offline mock app), pyflakes clean
+- [x] v1.1.0 — PoC engine (`aegis/poc/`): auto-generated harmless payloads,
+      9 recipes, authorization-gated execution, differential verdicts,
+      JSON/Markdown export, finding status persistence
+- [x] v1.1.0 — 9 round-2 detectors (boolean SQLi, JWT weaknesses, host-header
+      injection, .git/HEAD, mixed content, CSRF indicator, GraphQL batching,
+      cache deception) — 85 detectors total
+- [x] v1.1.0 — Rich CLI redesign: live findings after scan, banner, severity
+      bars, correlation chains, `poc` command
 
 ### Next steps / ideas
 - [ ] Playwright integration for JS-rendered crawling (optional extra wired,
       dynamic DOM inspection not yet implemented)
 - [ ] More detector coverage per category (registry supports hundreds; each
       must ship with unit tests + documentation per policy)
+- [ ] Stored-XSS PoC round-trip with owned test accounts (write + read back
+      harmless marker only)
+- [ ] Response-timing analysis for blind SQLi (statistical, throttled)
 - [ ] Second-order finding storage checks (requires owned test accounts)
 - [ ] Async plugin API with per-plugin timeouts and resource limits
 - [ ] SARIF export for CI integration

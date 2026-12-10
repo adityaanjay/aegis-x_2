@@ -18,11 +18,15 @@ from rich.text import Text
 from ..correlation.engine import FindingCorrelationEngine
 from ..core.config import load_config
 from ..core.engine import AegisEngine
+from ..core.http import HttpClient
 from ..core.models import Finding, HTTPRequestRecord, HTTPResponseRecord
 from ..core.registry import DetectorRegistry
 from ..core.scope import ScopeEnforcer
 from ..database.store import DatabaseStore
 from ..evidence.collector import EvidenceCollector
+from ..poc.engine import PoCEngine
+from ..poc.export import export_json, export_markdown
+from ..poc.payloads import PayloadLab
 from ..reporting.renderers import ReportBuilder, write_report
 from ..testcase.generator import TestCaseGenerator
 
@@ -392,6 +396,120 @@ def cmd_testcase(args: argparse.Namespace) -> int:
     return 0
 
 
+def _finding_model_from_row(row) -> Finding:
+    return Finding(
+        id=row["id"], detector_id=row["detector_id"], title=row["title"],
+        category=row["category"], severity=row["severity"], status=row["status"],
+        confidence=row["confidence"], endpoint_url=row["endpoint_url"], method=row["method"],
+        parameter=row["parameter"], description=row["description"], remediation=row["remediation"],
+        fp_possibilities=json.loads(row["fp_possibilities"]) if row.get("fp_possibilities") else [],
+        evidence_ids=json.loads(row["evidence_ids"]) if row.get("evidence_ids") else [],
+        metadata=json.loads(row["metadata_json"]) if row.get("metadata_json") else {},
+    )
+
+
+def _poc_package_panel(pkg) -> None:
+    header = Table.grid(padding=(0, 2))
+    header.add_column(style="dim", justify="right")
+    header.add_column(style="bold")
+    header.add_row("Recipe", pkg.recipe)
+    header.add_row("Endpoint", f"{pkg.method} {pkg.endpoint_url}")
+    header.add_row("Parameter", pkg.parameter or "-")
+    header.add_row("Auto-confirm", "yes" if pkg.can_confirm else "no — manual verification required")
+    console.print(Panel(header, title=f"[bold cyan]PoC package — {pkg.finding_id}[/] ([dim]{pkg.detector_id}[/])", box=box.ROUNDED, border_style="cyan"))
+    if pkg.probes:
+        table = Table(box=box.ROUNDED, row_styles=["", "dim"])
+        table.add_column("Probe", no_wrap=True, style="bold")
+        table.add_column("Harmless payload / request", overflow="fold")
+        table.add_column("Expected behavior", overflow="fold")
+        table.add_column("Proof", justify="center")
+        for probe in pkg.probes:
+            req = probe.request
+            detail = f"[bold]{req.method}[/] {req.url}"
+            if req.body:
+                detail += f"\nbody: {req.body}"
+            table.add_row(probe.name, detail, probe.expected_behavior, "✓" if probe.safe_proof else "—")
+        console.print(table)
+    for note in pkg.manual_notes:
+        console.print(f"  [dim]• {note}[/]")
+
+
+def cmd_poc(args: argparse.Namespace) -> int:
+    db = DatabaseStore(args.db)
+    rows = []
+    if args.finding:
+        row = db.finding_by_id(args.finding)
+        if not row:
+            console.print(f"[red]Finding '{args.finding}' not found.[/]")
+            db.close()
+            return 1
+        rows = [row]
+    else:
+        scan_id = args.scan_id or db.latest_scan_id()
+        if not scan_id:
+            console.print("[red]No scans recorded yet — run a scan first.[/]")
+            db.close()
+            return 2
+        lab = PayloadLab()
+        rows = [r for r in db.findings_for_scan(scan_id)
+                if lab.recipe_for(_finding_model_from_row(r))][: max(args.limit, 1)]
+        if not rows:
+            console.print("[yellow]No findings in this scan have an automated PoC recipe.[/]")
+            db.close()
+            return 0
+
+    engine = PoCEngine()
+    packages = [engine.build(_finding_model_from_row(r)) for r in rows]
+    runs = []
+    if args.run:
+        if not args.i_am_authorized:
+            console.print("[bold red]Execution denied:[/] running PoC probes sends requests to the target.")
+            console.print("Re-run with [bold]--run --i-am-authorized[/] to confirm you may test this target.")
+            db.close()
+            return 3
+        endpoint = rows[0]["endpoint_url"]
+        _authorize_or_die(endpoint or args.target or "http://localhost", args.config)
+        cfg = load_config(endpoint, args.config, {"test_mode": True})
+        scope = ScopeEnforcer(cfg.target, cfg.scope)
+        scope.authorize_target()
+        http = HttpClient(cfg, scope)
+        runner = PoCEngine(http=http)
+        try:
+            for finding in (_finding_model_from_row(r) for r in rows):
+                run = asyncio.run(runner.execute(finding))
+                runs.append(run)
+                if run.proof:
+                    db.update_finding_status(finding.id, run.verdict, run.confidence)
+        finally:
+            asyncio.run(http.aclose())
+
+    for pkg in packages:
+        _poc_package_panel(pkg)
+    for run in runs:
+        verdict_style = "bold green" if run.proof else "bold yellow"
+        body = Table.grid(padding=(0, 2))
+        body.add_column(style="dim", justify="right")
+        body.add_column()
+        body.add_row("Verdict", f"[{verdict_style}]{run.verdict.value}[/]")
+        body.add_row("Confidence", f"{run.confidence:.2f}")
+        for res in run.results:
+            obs = res.observed or "no difference"
+            style = "green" if res.interesting else "dim"
+            body.add_row(f"probe {res.name}", f"[{style}]{obs}[/]")
+        for note in run.notes:
+            body.add_row("", f"[dim]{note}[/]")
+        console.print(Panel(body, title=f"[bold]PoC run — {run.finding_id}", box=box.ROUNDED,
+                            border_style="green" if run.proof else "yellow"))
+
+    out = Path(args.out) if args.out else Path("reports") / f"poc-{rows[0]['id'] if len(rows) == 1 else (args.scan_id or 'latest')}"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "poc.json").write_text(export_json(packages, runs), encoding="utf-8")
+    (out / "poc.md").write_text(export_markdown(packages, runs), encoding="utf-8")
+    console.print(f"[green]PoC package written:[/] {out / 'poc.json'} and {out / 'poc.md'}")
+    db.close()
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     db = DatabaseStore(args.db)
     scan_id = args.scan_id or (db.latest_scan_id() if args.latest else None)
@@ -494,6 +612,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default=None)
     p.add_argument("--db", default=DB_PATH)
 
+    p = sub.add_parser("poc", help="auto-generated proof-of-concept packages (non-destructive)")
+    p.add_argument("--finding", default=None, help="finding ID (FND-...)")
+    p.add_argument("--latest", action="store_true", help="use the latest scan")
+    p.add_argument("--scan-id", default=None)
+    p.add_argument("--limit", type=int, default=10, help="max findings to package when scanning latest")
+    p.add_argument("--run", action="store_true", help="execute the probes (requires --i-am-authorized)")
+    p.add_argument("--i-am-authorized", action="store_true", help="confirm target authorization for probe execution")
+    p.add_argument("--target", default=None, help="target URL for scope validation")
+    p.add_argument("--config", default=None)
+    p.add_argument("--out", default=None)
+    p.add_argument("--db", default=DB_PATH)
+
     p = sub.add_parser("report", help="generate a report")
     p.add_argument("--latest", action="store_true")
     p.add_argument("--scan-id", default=None)
@@ -521,6 +651,7 @@ HANDLERS = {
     "parameters": cmd_parameters,
     "findings": cmd_findings,
     "testcase": cmd_testcase,
+    "poc": cmd_poc,
     "report": cmd_report,
     "history": cmd_history,
     "modules": cmd_modules,

@@ -22,24 +22,6 @@ and automated reporting (HTML / JSON / Markdown / CSV) with SQLite scan history.
 
 ```bash
 pip install -e .            # or: pip install httpx pydantic rich beautifulsoup4
-```
-
-### Termux (Android)
-
-`pydantic-core` ships as compiled Rust code and has no prebuilt wheel for
-Android, so `pip install -e .` fails there. Install pydantic from the Termux
-repository (prebuilt) and the pure-Python deps via pip:
-
-```bash
-pkg install python-pydantic     # prebuilt pydantic + pydantic-core
-pip install httpx rich beautifulsoup4 pytest
-
-# run directly from the repo, no editable install needed:
-python main.py scan --target http://localhost:8000
-```
-
-The `aegis` console script (from `pip install -e .`) is optional; every
-command works as `python main.py <command> ...`.
 
 # Passive reconnaissance & detection (no active probing):
 python main.py scan --target http://localhost:8000
@@ -56,6 +38,8 @@ python main.py fingerprint --target http://localhost:8000
 python main.py parameters  --target http://localhost:8000
 python main.py findings    --latest
 python main.py testcase    --finding FND-xxxxxxxxxxxx
+python main.py poc         --latest
+python main.py poc         --finding FND-xxxxxxxxxxxx --run --i-am-authorized
 python main.py report      --latest --format html
 python main.py history     --compare
 python main.py modules list
@@ -112,6 +96,32 @@ differential validation (baseline vs probe: status, headers, similarity,
 DB-error and stack-trace deltas, reflection context) to suppress false
 positives; every finding carries evidence, confidence, false-positive
 possibilities and remediation.
+
+## Proof-of-Concept engine (`aegis/poc/`)
+
+`poc` generates — and, only with explicit authorization, executes —
+non-destructive PoC packages per finding:
+
+- `python main.py poc --latest` builds packages (offline, zero requests) for
+  the top findings with an automated recipe.
+- `python main.py poc --finding FND-xxxx --run --i-am-authorized` executes the
+  probes behind the same scope gate as scans and persists the verdict.
+- 9 recipes: XSS context breakout, SQLi error+boolean differential, SSTI
+  arithmetic, open redirect, CRLF header injection, path traversal differential,
+  SSRF loopback differential, GraphQL introspection, host-header injection.
+- A finding is upgraded to `CONFIRMED` only on a safe, unambiguous observation
+  (verbatim harmless breakout reflection, fresh DB error + boolean divergence,
+  computed template constant, redirect to a reserved domain, injected response
+  header). Everything else stays `NEEDS_MANUAL_VERIFICATION`.
+- The payload lab enforces a hard harmlessness contract (see
+  `aegis/poc/payloads.py`): no destructive SQL, no command execution, no script
+  execution, no data exfiltration — payloads are rejected at generation time.
+- Packages/runs export to `reports/poc-*/poc.json` and `poc.md`.
+
+Round-2 detectors (85 total, category `advanced`): boolean SQLi differential,
+JWT alg=none/empty-signature structure weaknesses, host-header injection,
+exposed `.git/HEAD`, mixed content, state-changing forms without CSRF tokens,
+GraphQL batching, web-cache-deception indicators.
 
 ## Safety model
 
