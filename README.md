@@ -22,6 +22,24 @@ and automated reporting (HTML / JSON / Markdown / CSV) with SQLite scan history.
 
 ```bash
 pip install -e .            # or: pip install httpx pydantic rich beautifulsoup4
+```
+
+### Termux (Android)
+
+`pydantic-core` ships as compiled Rust code and has no prebuilt wheel for
+Android, so `pip install -e .` fails there. Install pydantic from the Termux
+repository (prebuilt) and the pure-Python deps via pip:
+
+```bash
+pkg install python-pydantic     # prebuilt pydantic + pydantic-core
+pip install httpx rich beautifulsoup4 pytest
+
+# run directly from the repo, no editable install needed:
+python main.py scan --target http://localhost:8000
+```
+
+The `aegis` console script (from `pip install -e .`) is optional; every
+command works as `python main.py <command> ...`.
 
 # Passive reconnaissance & detection (no active probing):
 python main.py scan --target http://localhost:8000

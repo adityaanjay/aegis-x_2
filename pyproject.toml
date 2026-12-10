@@ -8,7 +8,7 @@ version = "1.0.0"
 description = "AEGIS-X ULTIMATE — Advanced Autonomous Web Reconnaissance & Vulnerability Assessment Framework"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "AEGIS-X" }]
 dependencies = [
     "httpx>=0.24",
