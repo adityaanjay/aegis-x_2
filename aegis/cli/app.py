@@ -8,12 +8,17 @@ import json
 import sys
 from pathlib import Path
 
+from rich import box
 from rich.console import Console
+from rich.panel import Panel
+from rich.rule import Rule
 from rich.table import Table
+from rich.text import Text
 
+from ..correlation.engine import FindingCorrelationEngine
 from ..core.config import load_config
 from ..core.engine import AegisEngine
-from ..core.models import Finding, HTTPRequestRecord, HTTPResponseRecord, Severity
+from ..core.models import Finding, HTTPRequestRecord, HTTPResponseRecord
 from ..core.registry import DetectorRegistry
 from ..core.scope import ScopeEnforcer
 from ..database.store import DatabaseStore
@@ -31,6 +36,172 @@ def _authorize_or_die(target: str, config_path: str | None) -> None:
     scope.authorize_target()
 
 
+SEV_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+SEV_STYLE = {
+    "CRITICAL": "bold white on red",
+    "HIGH": "bold red",
+    "MEDIUM": "yellow",
+    "LOW": "cyan",
+    "INFO": "bright_black",
+}
+
+AEGIS_ART = """
+ █████╗ ███████╗ ██████╗ ██╗███████╗    ██╗  ██╗
+██╔══██╗██╔════╝██╔════╝ ██║██╔════╝    ╚██╗██╔╝
+███████║█████╗  ██║  ███╗██║███████╗     ╚███╔╝
+██╔══██║██╔══╝  ██║   ██║██║╚════██║     ██╔██╗
+██║  ██║███████╗╚██████╔╝██║███████║██╗ ██╔╝ ██╗
+╚═╝  ╚═╝╚══════╝ ╚═════╝ ╚═╝╚══════╝╚═╝ ╚═╝  ╚═╝
+"""
+
+
+def _print_banner(console: Console, target: str, test_mode: bool) -> None:
+    art = Text(AEGIS_ART.rstrip("\n"), style="bold cyan")
+    mode = Text.assemble(
+        ("⚡ TEST MODE", "bold yellow"),
+        (" — active non-destructive checks enabled\n", "yellow"),
+        ("You confirmed authorization to test this target. No data extraction, takeover or destructive payloads.", "dim"),
+    ) if test_mode else Text.assemble(
+        ("● PASSIVE", "bold green"),
+        (" — reconnaissance & detection only, no active probing\n", "green"),
+        ("Add --i-am-authorized to enable non-destructive active checks.", "dim"),
+    )
+    header = Table.grid(padding=(0, 2))
+    header.add_column(justify="left")
+    header.add_row(art)
+    header.add_row(Text.assemble(("TARGET  ", "dim"), (target, "bold")))
+    header.add_row(mode)
+    console.print(Panel(header, border_style="cyan", box=box.HEAVY, padding=(0, 2)))
+
+
+def _rows_to_findings(rows) -> list[Finding]:
+    findings = []
+    for r in rows:
+        findings.append(
+            Finding(
+                id=r["id"],
+                detector_id=r["detector_id"],
+                title=r["title"],
+                category=r["category"],
+                severity=r["severity"],
+                status=r["status"],
+                confidence=r["confidence"],
+                endpoint_url=r["endpoint_url"],
+                method=r["method"],
+                parameter=r["parameter"],
+                description=r["description"],
+                remediation=r["remediation"],
+                fp_possibilities=json.loads(r["fp_possibilities"]) if r.get("fp_possibilities") else [],
+                evidence_ids=json.loads(r["evidence_ids"]) if r.get("evidence_ids") else [],
+            )
+        )
+    return findings
+
+
+def _sorted_findings(findings: list[Finding]) -> list[Finding]:
+    order = {sev: i for i, sev in enumerate(SEV_ORDER)}
+    return sorted(findings, key=lambda f: (order.get(f.severity.value, 9), -f.confidence))
+
+
+def _severity_panel(console: Console, findings: list[Finding]) -> None:
+    dist: dict[str, int] = {}
+    for f in findings:
+        dist[f.severity.value] = dist.get(f.severity.value, 0) + 1
+    body = Table.grid(padding=(0, 1))
+    body.add_column()
+    body.add_column(style="bold", justify="right")
+    max_count = max(dist.values(), default=1)
+    for sev in SEV_ORDER:
+        n = dist.get(sev, 0)
+        bar = "█" * max(n and 1, round(24 * n / max_count)) if n else ""
+        body.add_row(
+            Text.assemble((bar, SEV_STYLE[sev]), (f" {sev}", SEV_STYLE[sev])),
+            str(n),
+        )
+    statuses: dict[str, int] = {}
+    for f in findings:
+        statuses[f.status.value] = statuses.get(f.status.value, 0) + 1
+    body.add_row(
+        Text.assemble(("status: ", "dim"), (" · ".join(f"{k}={v}" for k, v in sorted(statuses.items())), "dim")),
+        "",
+    )
+    console.print(Panel(body, title="[bold]Severity distribution", box=box.ROUNDED, border_style="dim"))
+
+
+def _findings_table(findings: list[Finding], total: int, limit: int = 25) -> Table:
+    shown = findings[:limit]
+    table = Table(
+        title=f"Findings — showing {len(shown)} of {total}",
+        box=box.ROUNDED,
+        title_style="bold",
+        row_styles=["", "dim"],
+    )
+    table.add_column("Severity", no_wrap=True)
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Conf", justify="right", no_wrap=True)
+    table.add_column("Category", no_wrap=True)
+    table.add_column("Finding", overflow="fold")
+    table.add_column("Location", overflow="fold")
+    for f in shown:
+        style = SEV_STYLE.get(f.severity.value, "")
+        loc = f"{f.method} {f.endpoint_url}" if f.endpoint_url else "-"
+        if f.parameter:
+            loc += f"  · {f.parameter}"
+        table.add_row(
+            f"[{style}]{f.severity.value}[/]",
+            f.status.value.replace("_", " ").title(),
+            f"{f.confidence:.2f}",
+            f.category,
+            f.title,
+            loc,
+        )
+    return table
+
+
+def _print_scan_results(console: Console, db: DatabaseStore, summary) -> None:
+    rows = db.findings_for_scan(summary.scan_id)
+    findings = _sorted_findings(_rows_to_findings(rows))
+
+    console.print(Rule(style="cyan"))
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="dim", justify="right")
+    grid.add_column(style="bold")
+    grid.add_row("Target", summary.target)
+    grid.add_row("Scan ID", summary.scan_id)
+    grid.add_row("Started", summary.started_at[:19].replace("T", " ") + " UTC")
+    grid.add_row("Pages / Requests", f"{summary.pages_crawled} / {summary.requests_sent}")
+    grid.add_row("Endpoints / Parameters", f"{summary.endpoints_found} / {summary.parameters_found}")
+    grid.add_row("Findings", f"[bold]{summary.findings_count}[/]")
+    grid.add_row("Duration", f"{summary.started_at[:19]} → {(summary.finished_at or '')[:19]}" if summary.finished_at else "-")
+    console.print(Panel(grid, title="[bold cyan]Scan summary", box=box.ROUNDED, border_style="cyan"))
+
+    if not findings:
+        console.print(Panel("No findings recorded — target looks clean for the enabled detectors.", border_style="green"))
+        return
+
+    _severity_panel(console, findings)
+    console.print(_findings_table(findings, len(findings)))
+
+    chains = FindingCorrelationEngine().correlate(findings)
+    if chains:
+        console.print(Rule("[bold]Correlation — prioritized review chains", style="dim"))
+        for chain in chains[:3]:
+            console.print(
+                f"  [bold cyan]{chain.id}[/] [bold]{chain.title}[/]  "
+                f"[dim]({len(chain.finding_ids)} findings · priority {chain.review_priority})[/]"
+            )
+            console.print(f"    [dim]{chain.rationale}[/]")
+
+    top = findings[0]
+    hints = Table.grid(padding=(0, 2))
+    hints.add_column(style="bold cyan", justify="right")
+    hints.add_column()
+    hints.add_row("findings", "python main.py findings --latest")
+    hints.add_row("report", "python main.py report --latest --format html")
+    hints.add_row("testcase", f"python main.py testcase --finding {top.id}")
+    console.print(Panel(hints, title="[bold]Next steps", box=box.ROUNDED, border_style="cyan"))
+
+
 def cmd_scan(args: argparse.Namespace) -> int:
     target = args.target
     _authorize_or_die(target, args.config)
@@ -41,14 +212,12 @@ def cmd_scan(args: argparse.Namespace) -> int:
         "test_mode": args.i_am_authorized,
     }
     cfg = load_config(target, args.config, overrides)
-    if args.i_am_authorized:
-        console.print("[bold yellow]Active test mode enabled — you confirmed authorization to test this target.[/]")
-        console.print("  Active checks remain non-destructive; no data extraction, takeover or destructive payloads.")
+    _print_banner(console, target, args.i_am_authorized)
     db = DatabaseStore(args.db)
     engine = AegisEngine(cfg, console=console, db=db)
     summary = asyncio.run(engine.run())
+    _print_scan_results(console, db, summary)
     db.close()
-    console.print(f"Scan ID: [bold]{summary.scan_id}[/] — run `python main.py report --latest --format html` for a full report.")
     return 0
 
 
@@ -164,23 +333,22 @@ def cmd_findings(args: argparse.Namespace) -> int:
         console.print("[red]No scan specified: use --latest or --scan-id.[/]")
         return 2
     scan = db.scan_row(scan_id)
-    rows = db.findings_for_scan(scan_id)
-    order = {s.value: i for i, s in enumerate([Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM, Severity.LOW, Severity.INFO])}
-    rows.sort(key=lambda r: (order.get(r["severity"], 9), -r["confidence"]))
-    table = Table(title=f"Findings for {scan['target']} — {scan_id} ({len(rows)})")
-    for col in ("Severity", "Status", "Conf", "Category", "Finding", "Endpoint"):
-        table.add_column(col, overflow="fold")
-    for r in rows[:100]:
-        color = {"CRITICAL": "red bold", "HIGH": "red", "MEDIUM": "yellow", "LOW": "cyan", "INFO": "dim"}.get(r["severity"], "")
-        table.add_row(
-            f"[{color}]{r['severity']}[/]",
-            r["status"],
-            f"{r['confidence']:.2f}",
-            r["category"],
-            r["title"][:70],
-            (r["endpoint_url"] or "")[:50],
-        )
-    console.print(table)
+    findings = _sorted_findings(_rows_to_findings(db.findings_for_scan(scan_id)))
+
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="dim", justify="right")
+    grid.add_column(style="bold")
+    grid.add_row("Target", scan["target"])
+    grid.add_row("Scan ID", scan_id)
+    console.print(Panel(grid, title="[bold cyan]Findings", box=box.ROUNDED, border_style="cyan"))
+
+    if not findings:
+        console.print(Panel("No findings recorded for this scan.", border_style="green"))
+        db.close()
+        return 0
+
+    _severity_panel(console, findings)
+    console.print(_findings_table(findings, len(findings), limit=100))
     db.close()
     return 0
 

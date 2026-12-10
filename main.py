@@ -18,7 +18,33 @@ Usage examples:
 """
 import sys
 
-from aegis.cli.app import main
+
+def _friendly_import_error(exc: ModuleNotFoundError) -> None:
+    missing = (exc.name or "").split(".")[0]
+    deps = {
+        "rich": "python3-rich (Debian) / pip install rich",
+        "pydantic": "python3-pydantic (Debian) / pip install pydantic",
+        "httpx": "python3-httpx (Debian) / pip install httpx",
+        "bs4": "python3-bs4 (Debian) / pip install beautifulsoup4",
+    }
+    hint = deps.get(missing, f"pip install {missing}" if missing else "")
+    print(f"Missing dependency: {exc.name}", file=sys.stderr)
+    if hint:
+        print(f"Install it with: {hint}", file=sys.stderr)
+    print(
+        "Note: inside Termux proot Debian use `python3` (the bare `python` is the "
+        "Termux interpreter without these packages). Inside proot, run:\n"
+        "    apt install python3-pydantic python3-httpx python3-rich python3-bs4\n"
+        "or: pip install -e .",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+try:
+    from aegis.cli.app import main
+except ModuleNotFoundError as exc:
+    _friendly_import_error(exc)
 
 if __name__ == "__main__":
     sys.exit(main())
