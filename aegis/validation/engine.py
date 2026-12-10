@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
+from .. import rust_bridge
 from ..core.models import FindingStatus, HTTPResponseRecord
 
 DB_ERROR_SIGNATURES = {
@@ -34,6 +35,23 @@ STACK_TRACE_SIGNATURES = [
     r"warning: [a-z_]+\(\): supplied argument",
     r"notice: undefined (?:index|variable|offset)",
 ]
+
+
+def _inject_query_param_py(url: str, name: str, value: str) -> str:
+    """Reference implementation: set/replace a single query parameter."""
+    parsed = urlparse(url)
+    pairs = parse_qsl(parsed.query, keep_blank_values=True)
+    replaced = False
+    new_pairs = []
+    for key, existing in pairs:
+        if key == name:
+            new_pairs.append((key, value))
+            replaced = True
+        else:
+            new_pairs.append((key, existing))
+    if not replaced:
+        new_pairs.append((name, value))
+    return urlunparse(parsed._replace(query=urlencode(new_pairs)))
 
 
 @dataclass
@@ -67,19 +85,7 @@ class ValidationEngine:
     @staticmethod
     def inject_query_param(url: str, name: str, value: str) -> str:
         """Set/replace a single query parameter, preserving the rest."""
-        parsed = urlparse(url)
-        pairs = parse_qsl(parsed.query, keep_blank_values=True)
-        replaced = False
-        new_pairs = []
-        for key, existing in pairs:
-            if key == name:
-                new_pairs.append((key, value))
-                replaced = True
-            else:
-                new_pairs.append((key, existing))
-        if not replaced:
-            new_pairs.append((name, value))
-        return urlunparse(parsed._replace(query=urlencode(new_pairs)))
+        return rust_bridge.inject_query_param(url, name, value, _inject_query_param_py)
 
     async def probe_query_param(
         self,
@@ -146,6 +152,8 @@ class ValidationEngine:
 
     @staticmethod
     def db_errors(body: str) -> list[str]:
+        if rust_bridge.RUST_ENABLED:
+            return rust_bridge.db_errors(body, None)
         found = []
         lowered = body.lower()
         for dbms, patterns in DB_ERROR_SIGNATURES.items():
@@ -157,12 +165,16 @@ class ValidationEngine:
 
     @staticmethod
     def stack_traces(body: str) -> list[str]:
+        if rust_bridge.RUST_ENABLED:
+            return rust_bridge.stack_traces(body, None)
         lowered = body.lower()
         return [p for p in STACK_TRACE_SIGNATURES if re.search(p, lowered)]
 
     @staticmethod
     def reflection_context(body: str, marker: str) -> str:
         """Classify how (and where) a marker is reflected in the response body."""
+        if rust_bridge.RUST_ENABLED:
+            return rust_bridge.reflection_context(body, marker, None)
         idx = body.find(marker)
         if idx < 0:
             return ""

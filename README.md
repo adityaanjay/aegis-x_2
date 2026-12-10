@@ -172,6 +172,21 @@ GraphQL batching, web-cache-deception indicators.
   never reported verbatim, never used.
 - **Evidence**: capped excerpts, redacted config/log bodies.
 
+## Optional Rust accelerator
+
+Hot paths (response signature scanning, reflection-context classification,
+URL/payload injection, JWT/form/asset extraction) run through a Rust extension
+when installed — **10–13x faster on those paths, with identical results**
+(enforced by a 135-case parity suite). If the module is missing — e.g. on
+Termux — AEGIS-X silently uses the pure-Python implementations and behavior
+does not change. Build it with:
+
+```bash
+pip install maturin && (cd rust && maturin build --release && pip install --force-reinstall target/wheels/aegis_rust-*.whl)
+```
+
+Details and disable switch (`AEGIS_NO_RUST=1`): [docs/RUST.md](docs/RUST.md).
+
 ## Plugins
 
 Drop a `.py` file into `plugins/` exposing `DETECTORS = [MyDetector]`

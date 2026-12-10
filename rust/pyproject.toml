@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "aegis_rust"
+version = "1.2.0"
+description = "AEGIS-X Rust accelerator (optional): exact-parity hot-path functions."
+requires-python = ">=3.9"
+
+[tool.maturin]
+module-name = "aegis_rust"

@@ -10,6 +10,7 @@ import re
 import uuid
 from urllib.parse import parse_qsl, urlparse
 
+from ... import rust_bridge
 from ...core.models import FindingStatus, HTTPRequestRecord, Severity
 from ...core.registry import BaseDetector
 from ...validation.engine import ValidationEngine
@@ -124,7 +125,8 @@ class JWTWeaknessDetector(BaseDetector):
         findings = []
         seen: set[str] = set()
         for page in ctx.pages:
-            for match in JWT_PATTERN.findall(page.body_excerpt or ""):
+            matches = rust_bridge.find_jwts(page.body_excerpt or "", JWT_PATTERN)
+            for match in matches:
                 token = match.rstrip(".")
                 if token in seen:
                     continue
@@ -283,7 +285,7 @@ class MixedContentDetector(BaseDetector):
         for page in ctx.pages:
             if not page.url.lower().startswith("https://"):
                 continue
-            matches = SUBRESOURCE_PATTERN.findall(page.body_excerpt or "")
+            matches = rust_bridge.extract_subresources(page.body_excerpt or "", SUBRESOURCE_PATTERN)
             if not matches:
                 continue
             finding = build_finding(
@@ -327,7 +329,7 @@ class CSRFMissingDetector(BaseDetector):
             body = page.body_excerpt or ""
             if "<form" not in body.lower():
                 continue
-            for form_open, form_html in FORM_PATTERN.findall(body):
+            for form_open, form_html in rust_bridge.extract_forms(body, FORM_PATTERN):
                 action_match = re.search(r'action=["\']([^"\']+)', form_open, re.I)
                 action = action_match.group(1) if action_match else page.url
                 if not SENSITIVE_FORM_ACTIONS.search(action):

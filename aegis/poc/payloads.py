@@ -14,6 +14,7 @@ import uuid
 from typing import Optional
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
+from .. import rust_bridge
 from ..core.models import Finding, HTTPRequestRecord
 
 BLOCKED_PATTERNS = [
@@ -39,7 +40,8 @@ def _marker(tag: str) -> str:
     return f"aegx{tag}"
 
 
-def inject_query_param(url: str, name: str, value: str) -> str:
+def _inject_query_param_py(url: str, name: str, value: str) -> str:
+    """Reference implementation (mirrors ValidationEngine.inject_query_param)."""
     parsed = urlparse(url)
     pairs = parse_qsl(parsed.query, keep_blank_values=True)
     new_pairs, replaced = [], False
@@ -52,6 +54,10 @@ def inject_query_param(url: str, name: str, value: str) -> str:
     if not replaced:
         new_pairs.append((name, value))
     return urlunparse(parsed._replace(query=urlencode(new_pairs)))
+
+
+def inject_query_param(url: str, name: str, value: str) -> str:
+    return rust_bridge.inject_query_param(url, name, value, _inject_query_param_py)
 
 
 def inject_body_param(body: str, name: str, value: str, content_type: str) -> str:

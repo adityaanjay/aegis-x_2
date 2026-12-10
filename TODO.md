@@ -1,6 +1,6 @@
 # AEGIS-X ULTIMATE — TODO
 
-## Status: v1.2.0 — one-command wizard + aggressive mode, 109/109 tests green
+## Status: v1.3.0 — Rust accelerator (hybrid), 244/244 tests green (111 without Rust)
 
 ### Completed
 - [x] PHASE 1 — Plan (`docs/PLAN.md`), skeleton, environment verified
@@ -48,6 +48,12 @@
       CORS+cookies, cache deception, GraphQL harvest, host-header+reset,
       .git+source maps) with safe verification steps
 - [x] v1.2.0 — end-to-end aggressive smoke test on loopback demo app
+- [x] v1.3.0 — Rust accelerator (`rust/`, PyO3): exact-parity ports of hot
+      paths (db_errors, stack_traces, reflection_context, inject_query_param,
+      JWT/form/subresource extraction) with Python fallback (AEGIS_NO_RUST=1),
+      135 parity tests + benchmark, ~10-13x speedup on accelerated paths
+- [ ] Rust accelerator: port response-similarity with exact difflib parity
+- [ ] Rust accelerator: SIMD body prefilter for signature scanning
 
 ### Next steps / ideas
 - [ ] Playwright integration for JS-rendered crawling (optional extra wired,
